@@ -1,0 +1,7 @@
+numpy
+pandas
+matplotlib
+pulp>=3.0
+highspy
+python-pptx
+jupyter

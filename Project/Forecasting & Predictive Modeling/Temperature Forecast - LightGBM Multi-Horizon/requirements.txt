@@ -1,0 +1,9 @@
+pandas
+numpy
+matplotlib
+lightgbm
+scikit-learn
+joblib
+requests
+pyarrow
+python-pptx

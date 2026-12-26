@@ -1,0 +1,4 @@
+config,name,crew,max_customers_meeting_sla,cashier_ceiling,kiosk_ceiling,kitchen_ceiling,bottleneck,hard_ceiling
+A,Cashier only,5,70.0,118.51851851851852,inf,111.34020618556701,kitchen,111.34020618556701
+B,Hybrid: 2 kiosks + cashiers,4,65.0,124.75633528265105,155.40267098340757,107.66891807691349,kitchen,107.66891807691349
+C,Kiosk-first: 4 kiosks + cashiers,4,65.0,124.75633528265105,310.80534196681515,107.66891807691349,kitchen,107.66891807691349

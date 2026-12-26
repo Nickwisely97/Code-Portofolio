@@ -1,0 +1,33 @@
+parameter,group,value,low,high,unit,description,source
+undecided_share,customer,0.35,0.15,0.6,share,Customers who arrive without knowing what to order and need to browse or ask,Assumption (core hypothesis; tested over a wide range)
+cash_share,customer,0.25,0.1,0.5,share,Customers paying cash; kiosks are cashless so they must use a cashier,Assumption (needs store data)
+kiosk_adoption,customer,0.7,0.4,0.9,share,Share of non-cash customers who choose a kiosk when one is available,PDQ case: ~40% adoption early in rollout [S6]; assumption above that for a mature rollout
+cashier_time_decided,service,45,32,58,seconds,"Mean cashier order + payment time, customer who already knows the order",Assumption; vendor sources cite 2.5-3 min per counter order including the queue [S4]
+cashier_time_undecided,service,90,63,117,seconds,Mean cashier time for an undecided customer; the cashier recommends and steers,Assumption (cashier guidance shortens decisions)
+kiosk_time_decided,service,55,33,77,seconds,"Mean kiosk order + payment time, decided customer",Assumption; vendor claims ~90 s per kiosk order [S4]
+kiosk_time_undecided,service,150,90,210,seconds,"Mean kiosk time for an undecided customer: scrolling, no one to ask",Assumption; older and first-time users report kiosks as slow and frustrating [S8][S9][S10]
+order_time_cv,service,0.5,0.3,0.8,ratio,Coefficient of variation of ordering time (simulation only; Erlang C assumes 1.0),Assumption
+kitchen_base_seconds,kitchen,55,45,65,seconds,"Fixed kitchen time per order (assembly, packing)",Assumption (typical fast-casual line; needs store data)
+kitchen_per_item_seconds,kitchen,15,12,20,seconds,Kitchen time per item,Assumption (typical fast-casual line; needs store data)
+kitchen_time_cv,kitchen,0.29,0.2,0.5,ratio,Coefficient of variation of kitchen time (simulation only),Assumption
+kiosk_item_uplift,revenue,0.15,-0.05,0.3,share,Extra items per kiosk order from on-screen upsell prompts (drives both revenue and kitchen load),Uni Hamburg field data: +14-16% spend [S1]; vendors 15-30% [S5][S6]; UNT thesis found lower kiosk sales [S2]
+price_per_item,revenue,21500,16000,28500,IDR,Average selling price per item (so a 2.8-item order is ~Rp60k),Assumption
+gross_margin,revenue,0.65,0.55,0.7,share,Revenue left after food and packaging cost,Assumption (food cost ~30-35%)
+monthly_wage,cost,5729876,5729876,6589357,IDR/month,Base monthly wage per crew member,UMP DKI Jakarta 2026 [S12]; high = +15%
+wage_loading,cost,1.3,1.2,1.45,ratio,"Multiplier for BPJS, THR and other on-costs",Assumption
+hours_per_month,cost,173,173,173,hours,Paid hours per month used to turn a monthly wage into an hourly cost,Indonesian convention for hourly wage (monthly / 173)
+kiosk_hardware_usd,cost,2500,2000,7000,USD,"Kiosk unit + installation, one-off","Vendor price guides: typical $2-3k per unit, up to $7k fully deployed [S11]"
+kiosk_software_usd_month,cost,150,50,300,USD/month,Kiosk software / support fee per kiosk,Vendor price guides: $50-200 (up to $300) per kiosk per month [S11]
+kiosk_life_months,cost,48,36,60,months,Depreciation life of a kiosk,Assumption
+usd_idr,cost,16500,15500,17500,IDR,Exchange rate used to convert kiosk costs,Assumption
+kiosk_host_staff,cost,0,0,1,staff,Extra crew assigned to help at the kiosks during open hours,Assumption; tested because a kiosk area often needs a helper
+open_days_per_month,cost,30,30,30,days,Operating days per month,Assumption
+balk_wait_seconds,customer,300,180,600,seconds,Customers who would wait longer than this to order walk away (lost sale),Assumption; a Tillster survey reports a 5-person line makes 57% of guests leave [S7]
+sla_order_wait_seconds,sla,120,120,120,seconds,Order stage target: wait before reaching a cashier or kiosk,Business target
+sla_order_level,sla,0.8,0.8,0.8,share,Share of customers that must meet the order-stage target,Business target (80/20-style service level)
+sla_kitchen_wait_seconds,sla,120,120,120,seconds,Kitchen stage target: wait before a station starts the order,Business target
+sla_kitchen_level,sla,0.9,0.9,0.9,share,Share of orders that must meet the kitchen-stage target,Business target
+sla_end_to_end_seconds,sla,600,600,600,seconds,Customer promise: food within 10 minutes of joining the queue,Business target
+sla_end_to_end_level,sla,0.95,0.95,0.95,share,Share of customers that must get food within the promise,Business target
+min_kitchen_stations,staffing,2,2,2,stations,Kitchen crew never drops below this,Assumption
+max_kitchen_stations,staffing,6,6,6,stations,Physical limit of the kitchen,Assumption

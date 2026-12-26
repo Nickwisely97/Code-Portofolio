@@ -1,0 +1,38 @@
+parameter,group,value,low,high,unit,description,source
+year,calendar,2027,2027,2027,year,Planning year,Planning choice
+month,calendar,1,1,1,month,Planning month (January 2027: 31 days and 5 full weekends),Planning choice
+weekend_multiplier,demand,1.15,1.00,1.40,ratio,Customers per hour on Saturday and Sunday relative to a weekday,QSR: 72% of visits Mon-Fri so weekend days are close to weekdays [S10]; casual dining ~39% of visits on weekends (~1.4x per day) [S10][S11]
+minutes_per_customer,demand,3.0,2.5,5.0,minutes,Crew minutes of work per customer (order + cooking + packing + serving),Assumption (needs store data)
+target_utilization,demand,0.85,0.75,0.90,share,Share of a crew hour spent on customer work; the rest absorbs bursts,Assumption
+support_crew,demand,1,1,1,crew,Extra crew for cleaning and restocking in busy hours,Assumption
+support_from_crew,demand,3,3,99,crew,Support crew is added only in hours that need at least this many serving crew (99 = never),Assumption; quiet hours fold support work into serving time
+min_crew,demand,2,2,2,crew,Never fewer than 2 crew on duty (safety at night),Company policy (assumption)
+average_check,sales,60000,50000,75000,IDR,Average spend per customer,Assumption (same store type as the kiosk project)
+gross_margin,sales,0.65,0.55,0.70,share,Gross margin on sales (after food cost),Assumption (food cost ~30-35%)
+monthly_wage,pay,5729876,5729876,6589357,IDR/month,UMP DKI Jakarta 2026,Bisnis.com [S9]
+ft_loading,pay,1.30,1.20,1.45,ratio,"Full-time cost on top of wage (BPJS, THR accrual, uniform, admin)",Assumption
+hourly_divisor,pay,173,173,173,hours,Hourly wage = monthly wage / 173,PP 35/2021 Art. 31 [S3]
+ot_first_hour_multiplier,pay,1.5,1.5,1.5,ratio,Overtime pay for the first overtime hour of a day,PP 35/2021 Art. 31 [S3]
+ot_next_hour_multiplier,pay,2.0,2.0,2.0,ratio,Overtime pay for every later overtime hour of a day,PP 35/2021 Art. 31 [S3]
+pt_daily_divisor,pay,21,21,21,days,Daily wage of a daily worker = monthly wage / 21 (5-day work week),PP 36/2021 (upah harian) [S5]
+pt_loading,pay,1.10,1.05,1.20,ratio,Daily-worker cost on top of wage (BPJS),Assumption
+night_allowance,pay,35000,20000,60000,IDR/shift,"Meal and transport for every night (C) shift; the law requires both for women working 23:00-07:00, the company extends it to everyone",UU 13/2003 Art. 76 [S6]; amount is an assumption
+under_cover_penalty,objective,250000,100000,500000,IDR/crew-hour,Cost of one crew-hour short of requirement (slower service and lost sales),Assumption; tested
+over_cover_penalty,objective,1000,1000,1000,IDR/crew-hour,Tiny cost of one surplus crew-hour; only stabilizes the solution,Modelling choice
+night_fairness_weight,objective,20000,20000,20000,IDR/shift,Penalty per night shift between the most- and least-loaded full-timer,Modelling choice
+overtime_fairness_weight,objective,10000,10000,10000,IDR/hour,Penalty per overtime hour of the full-timer with the most overtime,Modelling choice
+workday_fairness_weight,objective,20000,20000,20000,IDR/day,Penalty per work day between the busiest and least busy full-timer,Modelling choice
+ft_pool,staff,40,40,40,people,Full-time crew the model may hire (an upper bound; the model picks how many),Modelling choice
+pt_pool,staff,0,0,12,people,Daily workers (harian lepas) the model may use; 0 in the baseline,Experiment 3
+max_work_days_per_7,law,5,5,5,days,At most 5 work days in any 7 consecutive days (8 h x 5 = 40 h per week),UU 6/2023 Art. 77 [S1]; PP 35/2021 [S2]
+max_ot_hours_per_shift,law,2,2,4,hours,Company cap on overtime per shift (the legal cap is 4 h per day),Company policy; PP 35/2021 Art. 26 [S2]
+max_ot_hours_per_7,law,18,18,18,hours,At most 18 overtime hours in any 7 consecutive days,PP 35/2021 Art. 26 [S2]
+min_rest_hours,law,8,8,11,hours,At least 8 hours between the end of one shift (incl. overtime) and the start of the next,Company policy (assumption)
+pt_max_days,law,20,20,20,days,A daily worker must work fewer than 21 days a month,PP 35/2021 Art. 10 [S4]
+max_consecutive_days_off,policy,2,2,2,days,Full-timers get at most 2 days off in a row (keeps crews continuous),Company policy (tested in experiment 2)
+max_consecutive_nights,policy,3,3,3,shifts,At most 3 night (C) shifts in a row,Company policy (tested in experiment 2)
+absence_rate,absence,0.035,0.015,0.05,share,Share of scheduled shifts missed without notice,One restaurant chain ~3.5% [S12]; hotels ~5% [S13]; weak evidence
+absence_replications,absence,200,200,200,months,Monte Carlo replications of the month with random absences,Modelling choice
+solver_time_limit,solver,360,60,900,seconds,Search time for the baseline roster (large neighbourhood search),Modelling choice
+experiment_time_limit,solver,120,30,600,seconds,Search time for each experiment roster (starts from the baseline roster),Modelling choice
+sub_problem_time,solver,8,4,20,seconds,HiGHS time limit for one neighbourhood sub-problem,Modelling choice

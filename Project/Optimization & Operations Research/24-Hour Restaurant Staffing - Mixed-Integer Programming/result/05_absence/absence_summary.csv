@@ -1,0 +1,3 @@
+plan,full_time,labor_cost,planned_coverage,coverage_with_absence_mean,coverage_with_absence_p05,under_crew_hours_mean
+No buffer (baseline),13,101478739.60231215,0.9316770186335404,0.9151521739130436,0.9049689440993789,136.605
++1 crew in peak hours,14,109391267.78959538,0.937888198757764,0.9246024844720497,0.9142857142857143,121.39

@@ -1,0 +1,13 @@
+id,rule,violations,status
+H0,"Break in the middle hour of the shift, +/- 1 h",0,ok
+H1,At most one shift per person per day,0,ok
+H3,At most 5 work days in any 7 days,0,ok
+H4/H5,"Overtime only where allowed, at most 2 h per shift",0,ok
+H6,At most 18 overtime hours in any 7 days,0,ok
+H7,At least 8 h rest between shifts (overtime included),0,ok
+H8,Daily workers work fewer than 21 days,0,ok
+P1,Full-timers off on Saturday or Sunday every weekend,0,ok
+P2,Full-timers have at most 2 days off in a row,0,ok
+P3,No isolated work day (off - work - off),0,ok
+P4,At most 3 night shifts in a row,0,ok
+P5,No overtime on two consecutive days,0,ok

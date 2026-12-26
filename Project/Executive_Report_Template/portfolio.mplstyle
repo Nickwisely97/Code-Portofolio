@@ -1,0 +1,51 @@
+# Shared matplotlib style for every chart in this portfolio.
+# Colors match report_template.py, so a figure pasted into a deck looks like
+# it belongs there. Load it through chart_style.use(), not directly.
+
+# --- Color ---------------------------------------------------------------
+# Cycle order: teal accent, ink, brick, olive, warm grey, dusty plum.
+# No default blue/orange, no neon on dark backgrounds.
+axes.prop_cycle    : cycler('color', ['2F6F73', '1E2328', 'A4473B', '7D8C4A', '8E8A83', '7A5C7E'])
+image.cmap         : cividis
+
+figure.facecolor   : FFFFFF
+axes.facecolor     : FFFFFF
+savefig.facecolor  : FFFFFF
+
+text.color         : 33363A
+axes.labelcolor    : 33363A
+axes.edgecolor     : 8E8A83
+xtick.color        : 6F6B64
+ytick.color        : 6F6B64
+
+# --- Type ----------------------------------------------------------------
+font.family        : sans-serif
+font.sans-serif    : Calibri, Carlito, DejaVu Sans
+font.size          : 12
+axes.titlesize     : 14
+axes.titleweight   : bold
+axes.titlelocation : left
+axes.titlepad      : 10
+axes.labelsize     : 12
+xtick.labelsize    : 11
+ytick.labelsize    : 11
+legend.fontsize    : 11
+
+# --- Structure -----------------------------------------------------------
+axes.spines.top    : False
+axes.spines.right  : False
+axes.linewidth     : 0.8
+axes.grid          : True
+axes.grid.axis     : y
+grid.color         : E4E1DA
+grid.linewidth     : 0.8
+axes.axisbelow     : True
+xtick.major.size   : 3
+ytick.major.size   : 0
+lines.linewidth    : 2.0
+
+legend.frameon     : False
+
+figure.dpi         : 110
+savefig.dpi        : 200
+savefig.bbox       : tight

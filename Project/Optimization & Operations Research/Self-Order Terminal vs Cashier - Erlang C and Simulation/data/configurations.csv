@@ -1,0 +1,4 @@
+config,name,kiosks,max_cashier_lanes,fixed_cashiers,fixed_kitchen,description
+A,Cashier only,0,3,2,3,"Today's setup: every customer orders at a staffed counter"
+B,Hybrid: 2 kiosks + cashiers,2,2,1,3,"Two kiosks replace one counter lane; cashiers stay for cash and undecided customers"
+C,Kiosk-first: 4 kiosks + cashiers,4,2,1,3,"Four kiosks; one or two counter lanes remain for cash payers and non-adopters"
