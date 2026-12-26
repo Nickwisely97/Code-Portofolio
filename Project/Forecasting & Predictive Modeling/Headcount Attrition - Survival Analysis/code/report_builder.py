@@ -11,9 +11,9 @@ on top of the shared base.
 Usage from the notebook:
     from report_builder import build_executive_report
     report_path = build_executive_report(df, surv_df, current, at_risk, significant,
-                                          test_cindex, cph_val, lr,
-                                          cox_forest_path, km_img_path, risk_dist_path,
-                                          output_dir=SLD_DIR)
+                                          test_cindex, cph_val, lr, ph_table,
+                                          hazard_bar_path, km_img_path, risk_dist_path,
+                                          output_dir=RESULT_DIR)
 """
 
 import os
@@ -27,6 +27,8 @@ from report_template import (
     add_eyebrow, add_panel, add_footnote, save_report,
 )
 from pptx.util import Inches
+
+from cox_model import PROB_COL
 
 # Extensions specific to this project, on top of the shared base palette.
 RED, GREEN = "B0413E", "2E7D5B"
@@ -64,7 +66,20 @@ def _phrase(feat, hr, surv_df):
     return f"{direction} hazard by {pct:.0f}%{suffix}"
 
 
-def build_executive_report(df, surv_df, current, at_risk, significant, test_cindex, cph_val, lr,
+def _ph_line(ph_table):
+    """One honest sentence on the proportional-hazards check, from its result table."""
+    loose = ph_table[ph_table["fails at 0.05"]]
+    strict = ph_table[ph_table["fails after Bonferroni"]]
+    if len(strict):
+        return f"Proportional-hazards check: {', '.join(strict.index)} fails even after a multiple-testing correction."
+    if len(loose):
+        names = ", ".join(f"{c} (p = {p:.2f})" for c, p in loose["p"].items())
+        return (f"Proportional-hazards check: all {len(ph_table)} covariates pass after a multiple-testing "
+                f"correction; {names} is borderline.")
+    return f"Proportional-hazards check: all {len(ph_table)} covariates pass (p > 0.05)."
+
+
+def build_executive_report(df, surv_df, current, at_risk, significant, test_cindex, cph_val, lr, ph_table,
                             hazard_bar_path, km_img_path, risk_dist_path, output_dir):
     """Build the 5-slide executive deck and save it as
     Executive_Attrition_Report_<YYYYMMDD>.pptx in output_dir. Returns the saved path."""
@@ -78,7 +93,7 @@ def build_executive_report(df, surv_df, current, at_risk, significant, test_cind
     cards = [
         (f"{len(df):,}", "Employees analyzed"),
         (f"{(df['Attrition']=='Yes').mean():.1%}", "Historical attrition rate"),
-        (f"{len(current):,}", "Active & scored for risk"),
+        (f"{len(current):,}", "Active employees ranked"),
         (f"{test_cindex:.3f}", "Test concordance index"),
     ]
     card_w, gap = 2.12, 0.17
@@ -92,7 +107,7 @@ def build_executive_report(df, surv_df, current, at_risk, significant, test_cind
     add_text(s1, MARGIN + 0.31, 4.06, panel_w - 0.56, 2.17, [
         (f"Concordance {cph_val.concordance_index_:.3f} train / {test_cindex:.3f} test, consistent, so no sign of overfitting.", 16, False, BODY_CLR, False),
         (f"Final model refit on all {len(surv_df):,} employees after validation.", 16, False, BODY_CLR, False),
-        ("Proportional-hazards assumption checked per covariate before trusting hazard ratios.", 16, False, BODY_CLR, False),
+        (_ph_line(ph_table), 16, False, BODY_CLR, False),
     ])
 
     right = MARGIN + panel_w + 0.22
@@ -101,7 +116,8 @@ def build_executive_report(df, surv_df, current, at_risk, significant, test_cind
     add_text(s1, right + 0.31, 4.06, panel_w - 0.56, 2.05, [
         (f"Strongest driver: {top_factor}, hazard x{top_factor_hr:.2f}.", 16, False, BODY_CLR, False),
         (f"Top at-risk employee: ID {at_risk.iloc[0]['Employee ID']:.0f}, "
-         f"{at_risk.iloc[0]['P(Leave within 1 Year)']:.0%} predicted chance of leaving within a year.", 16, False, BODY_CLR, False),
+         f"{at_risk.iloc[0][PROB_COL]:.0%} chance of resigning in the next 12 months "
+         f"(average employee: {current[PROB_COL].mean():.1%}).", 16, False, BODY_CLR, False),
         (f"Top {min(15, len(at_risk))} at-risk employees identified for targeted retention outreach.", 16, False, BODY_CLR, False),
     ])
 
@@ -140,11 +156,12 @@ def build_executive_report(df, surv_df, current, at_risk, significant, test_cind
 
     # --- Slide 4: Who Is at Risk Right Now ---
     s4 = new_slide(prs, "Who is at risk right now", 4)
-    add_eyebrow(s4, MARGIN, 1.58, 6.67, "Top 15 employees by 1-year leave probability")
+    add_eyebrow(s4, MARGIN, 1.58, 6.67, f"Top {len(at_risk)} employees by probability of resigning in the next 12 months")
     s4.shapes.add_picture(risk_dist_path, Inches(0.69), Inches(1.92), width=Inches(8.61))
 
     stat_w, stat_gap = 2.89, 0.17
-    add_stat_card(s4, MARGIN, 5.06, f"{len(current):,}", "Current employees scored", accent=INK, width=stat_w)
+    add_stat_card(s4, MARGIN, 5.06, f"{int(current['Scored'].sum()):,}",
+                  f"Of {len(current):,} active employees scored", accent=INK, width=stat_w)
     add_stat_card(s4, MARGIN + stat_w + stat_gap, 5.06, f"{current['Risk Score'].max():.2f}",
                   f"Highest risk score vs. median {current['Risk Score'].median():.2f}",
                   accent=RED, value_color=RED, width=stat_w)

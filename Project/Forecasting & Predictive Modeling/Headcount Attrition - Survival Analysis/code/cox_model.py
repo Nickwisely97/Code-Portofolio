@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 from sklearn.model_selection import train_test_split
 from lifelines import CoxPHFitter, KaplanMeierFitter
 from lifelines.utils import concordance_index
-from lifelines.statistics import logrank_test
+from lifelines.statistics import logrank_test, proportional_hazard_test
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "..", "Executive_Report_Template"))
@@ -32,9 +32,18 @@ def validate(surv_df, penalizer=0.1, test_size=0.2, random_state=42):
     return cph_val, surv_train, surv_test, test_cindex
 
 
-def check_ph_assumption(cph_val, surv_train, p_value_threshold=0.05):
-    """Print lifelines' proportional-hazards diagnostic for the validation model."""
-    return cph_val.check_assumptions(surv_train, p_value_threshold=p_value_threshold, show_plots=False)
+def check_ph_assumption(cph_val, surv_train, alpha=0.05):
+    """Schoenfeld-residual test of the proportional-hazards assumption, one row per
+    covariate (Grambsch & Therneau 1994). Each covariate is tested against two time
+    transforms (rank and Kaplan-Meier) and keeps the smaller p-value, which is the
+    stricter reading. With 11 covariates, about one can fall below 0.05 by chance
+    alone, so the table also flags covariates against a Bonferroni threshold
+    (alpha / number of covariates). Returns the table, sorted by p-value."""
+    result = proportional_hazard_test(cph_val, surv_train, time_transform=["rank", "km"])
+    p = result.summary["p"].unstack().min(axis=1).rename("p").to_frame()
+    p["fails at 0.05"] = p["p"] < alpha
+    p["fails after Bonferroni"] = p["p"] < alpha / len(p)
+    return p.sort_values("p")
 
 
 def fit_full(surv_df, penalizer=0.1):
@@ -113,18 +122,35 @@ def compute_retention_curves(df, group_col, duration_col, target_col, save_path)
     return lr
 
 
-def rank_current_employees(cph, surv_df, employee_ids, top_n=15):
-    """Score every still-employed row: relative risk, predicted median tenure,
-    and probability of leaving within 1 year. Returns (current, at_risk)."""
+PROB_COL = "P(Leave in Next 12 Months)"
+
+
+def rank_current_employees(cph, surv_df, employee_ids, top_n=15, horizon=1.0, min_at_risk=100):
+    """Score every still-employed row and return (current, at_risk).
+
+    Risk Score is the relative hazard: how much faster this profile resigns than
+    the average employee, at any tenure. PROB_COL is the probability of resigning
+    in the next `horizon` years *given the tenure already served*:
+    1 - S(t + horizon) / S(t), via lifelines' conditional_after. The unconditional
+    1 - S(horizon) would instead be the chance of leaving in the first year after
+    hiring, which is the wrong question for someone already 10 years in.
+
+    The baseline hazard beyond long tenures rests on a handful of resignations
+    (only 9 of the 237 leavers had served 20+ years), so employees whose
+    tenure has fewer than `min_at_risk` colleagues still at risk get no
+    probability and are left out of the top list (Scored = False)."""
     current = surv_df[surv_df["event"] == 0].copy()
     current["Employee ID"] = employee_ids.loc[current.index].values
     current["Risk Score"] = cph.predict_partial_hazard(current)
-    current["Predicted Median Tenure (Years)"] = cph.predict_median(current)
 
-    survival_at_1y = cph.predict_survival_function(current, times=[1.0])
-    current["P(Leave within 1 Year)"] = 1 - survival_at_1y.loc[1.0]
+    survival = cph.predict_survival_function(current, times=[horizon], conditional_after=current["duration"])
+    current[PROB_COL] = 1 - survival.iloc[0].values
 
-    at_risk = current.sort_values("Risk Score", ascending=False).head(top_n)
+    at_risk_count = current["duration"].apply(lambda t: (surv_df["duration"] >= t).sum())
+    current["Scored"] = at_risk_count >= min_at_risk
+    current.loc[~current["Scored"], PROB_COL] = float("nan")
+
+    at_risk = current[current["Scored"]].sort_values(PROB_COL, ascending=False).head(top_n)
     return current, at_risk
 
 
@@ -140,10 +166,10 @@ def plot_risk_distribution(current, at_risk, save_path):
     axes[0].set_ylabel("Employees")
     axes[0].legend()
 
-    top_sorted = at_risk.sort_values("P(Leave within 1 Year)")
-    axes[1].barh(top_sorted["Employee ID"].astype(str), top_sorted["P(Leave within 1 Year)"], color=cs.BAD)
+    top_sorted = at_risk.sort_values(PROB_COL)
+    axes[1].barh(top_sorted["Employee ID"].astype(str), top_sorted[PROB_COL], color=cs.BAD)
     axes[1].set_title(f"Top {len(at_risk)} At-Risk Employees")
-    axes[1].set_xlabel("P(Leave within 1 Year)")
+    axes[1].set_xlabel("Probability of resigning in the next 12 months")
     axes[1].set_ylabel("Employee ID")
 
     plt.tight_layout()
