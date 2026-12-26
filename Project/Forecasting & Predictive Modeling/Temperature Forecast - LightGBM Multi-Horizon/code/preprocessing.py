@@ -1,394 +1,184 @@
 """
 preprocessing.py
-Feature engineering for Indonesian temperature forecasting.
+Climatology, anomalies and the direct multi-horizon training frame.
 
-Pipeline built around the forecast-origin concept T0: the model may only use
-information known at/before T0, then predicts every hour from T0+1h through
-T0+horizon_hours (default 336h / 14 days) at once (direct multi-horizon),
-not autoregressively hour by hour.
+Why the model predicts anomalies, not temperatures: an earlier version fed
+LightGBM raw temperatures. Its error on day 1 was as large as on day 14, and
+it lost to "tomorrow looks like today" in 4 of 5 cities. Trees cannot
+extrapolate, so when a warm spell lifted temperatures above most of the
+training data, the model kept predicting the old level. Here the forecast is
+split into two parts:
 
-Two feature groups:
-  1. Origin state: computed once per origin from data <= T0:
-       temperature lags (t-1, t-3, t-6, t-12, t-24, t-48, t-72h)
-       rolling temperature stats (mean/std/min/max, 7/14/30/60/90-day windows)
-       temperature momentum (t-6h, t-24h differences)
-       humidity/wind_speed/precipitation at origin + lag-1h/lag-24h
-     These values are broadcast across every horizon row of that origin.
-  2. Target calendar: computed from the TARGET timestamp (T0+h), not T0,
-     since calendar facts (hour, day, month, season) for any future date
-     are always knowable in advance, so they're safe to use.
+    temperature(t) = climatology(t) + anomaly(t)
 
-Plus `horizon_h` (hours ahead of the origin) and climatology (historical
-mean/std temperature per (month, day), computed only from data <= a given
-cutoff) as extra signal for far-out horizons.
+  climatology(t): the normal temperature for that hour of the day and day of
+                  the year, fitted only on data before the forecast origin.
+  anomaly(t)    : how far today runs above or below normal. This is what the
+                  model learns. A warm spell is "anomaly +1 °C" whatever the
+                  season, so the model has seen it many times.
+
+The model then learns how fast today's anomaly fades over the 14 days, which
+is the part of weather that is actually predictable from a single city's
+history.
+
+Leak rules (forecast origin T0, target T0 + h):
+  - origin features use only hours <= T0;
+  - target features (hour, day of year, climatology) are known in advance;
+  - climatology is fitted on data before the first test origin of each fold.
 """
 
 import numpy as np
 import pandas as pd
-import logging
-from typing import Optional, List
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
-
-
-# ─── Constants ──────────────────────────────────────────────────────────────
-LAG_HOURS              = [1, 3, 6, 12, 24, 48, 72]
-ROLLING_DAYS           = [7, 14, 30, 60, 90]          # in days -> ×24 hours
-MOMENTUM_HOURS         = [6, 24]
-WEATHER_AUX_COLS       = ["humidity", "wind_speed", "precipitation"]
-TARGET_COL             = "temperature"
-ORIGIN_STRIDE_HOURS    = 24     # spacing between forecast origins when sampling
-FORECAST_HORIZON_HOURS = 336    # 14 days
+TARGET = "temperature"
+HORIZON_HOURS = 336            # 14 days
+ANOM_LAGS = [1, 3, 6, 12, 24]
+ANOM_WINDOWS = {"24h": 24, "72h": 72, "7d": 168, "30d": 720}
+N_HARMONICS = 2
 
 
-# ─── Helper: Cyclical Encoding ───────────────────────────────────────────────
-def _cyclic(series: pd.Series, max_val: float):
-    """Encode a series as a (sin, cos) pair for a cyclical representation."""
-    angle = 2 * np.pi * series / max_val
-    return np.sin(angle), np.cos(angle)
-
-
-# ─── Target-side calendar features ───────────────────────────────────────────
-def build_temporal_features(ts: pd.Series) -> pd.DataFrame:
-    """
-    Cyclical calendar features for a timestamp Series (applied to the
-    TARGET timestamp when building the direct-horizon frame -- not the
-    origin -- since calendar facts for any date are always knowable
-    in advance).
-
-    Args:
-        ts : datetime Series.
-
-    Returns:
-        DataFrame of calendar columns, same index as `ts`.
-    """
-    ts = pd.to_datetime(ts)
-    out = pd.DataFrame(index=ts.index)
-
-    sin_h, cos_h = _cyclic(ts.dt.hour, 24)
-    out["sin_hour"], out["cos_hour"] = sin_h, cos_h
-
-    sin_dow, cos_dow = _cyclic(ts.dt.dayofweek, 7)
-    out["sin_dayofweek"], out["cos_dayofweek"] = sin_dow, cos_dow
-
-    sin_dom, cos_dom = _cyclic(ts.dt.day, 31)
-    out["sin_dayofmonth"], out["cos_dayofmonth"] = sin_dom, cos_dom
-
-    sin_m, cos_m = _cyclic(ts.dt.month, 12)
-    out["sin_month"], out["cos_month"] = sin_m, cos_m
-
-    sin_doy, cos_doy = _cyclic(ts.dt.dayofyear, 366)
-    out["sin_dayofyear"], out["cos_dayofyear"] = sin_doy, cos_doy
-
-    out["hour"]            = ts.dt.hour.astype(np.int8)
-    out["dayofweek"]       = ts.dt.dayofweek.astype(np.int8)
-    out["month"]           = ts.dt.month.astype(np.int8)
-    out["year"]            = ts.dt.year.astype(np.int16)
-    out["quarter"]         = ts.dt.quarter.astype(np.int8)
-    out["is_weekend"]      = (ts.dt.dayofweek >= 5).astype(np.int8)
-    out["is_rainy_season"] = ts.dt.month.isin([11, 12, 1, 2, 3]).astype(np.int8)
-
-    return out
-
-
-# ─── Origin-state features ───────────────────────────────────────────────────
-def build_lag_features(df: pd.DataFrame, lags: List[int] = LAG_HOURS) -> pd.DataFrame:
-    """
-    Temperature lags relative to each row's own timestamp. Used as origin
-    state: a row at T0 represents the temperature already known N hours
-    before T0.
-    """
-    df = df.copy()
-    for lag in lags:
-        df[f"lag_{lag}h"] = df[TARGET_COL].shift(lag)
-    logger.debug(f"Lag features ({lags}) done.")
-    return df
-
-
-def build_rolling_features(df: pd.DataFrame, windows_days: List[int] = ROLLING_DAYS) -> pd.DataFrame:
-    """
-    Rolling mean/std/min/max temperature, computed from data BEFORE each
-    row's timestamp (shift(1) first) -- origin state, not future info.
-    min_periods = 50% of the window size so the start of the series isn't
-    mostly NaN.
-    """
-    df = df.copy()
-    for days in windows_days:
-        w     = days * 24
-        min_p = max(1, w // 2)
-        rolled = df[TARGET_COL].shift(1).rolling(window=w, min_periods=min_p)
-        df[f"roll_mean_{days}d"] = rolled.mean()
-        df[f"roll_std_{days}d"]  = rolled.std()
-        df[f"roll_min_{days}d"]  = rolled.min()
-        df[f"roll_max_{days}d"]  = rolled.max()
-    logger.debug(f"Rolling features ({windows_days} days) done.")
-    return df
-
-
-def build_momentum_features(df: pd.DataFrame, periods: List[int] = MOMENTUM_HOURS) -> pd.DataFrame:
-    """Momentum = temperature difference vs. t-n hours ago (direction & speed of change)."""
-    df = df.copy()
-    for p in periods:
-        df[f"momentum_{p}h"] = df[TARGET_COL].diff(p)
-    logger.debug(f"Momentum features ({periods}) done.")
-    return df
-
-
-def build_weather_features(df: pd.DataFrame, aux_cols: List[str] = WEATHER_AUX_COLS) -> pd.DataFrame:
-    """
-    Extra weather features as origin state: humidity/wind_speed/precipitation
-    AT the origin (`{col}_at_origin`) plus lag-1h and lag-24h. The raw
-    (contemporaneous-with-the-row) columns are DROPPED from the final
-    result -- for horizons beyond a few hours, "current" weather isn't
-    knowable, only historical values up to the origin are fair game.
-    """
-    df = df.copy()
-    present = [c for c in aux_cols if c in df.columns]
-
-    for col in present:
-        filled = df[col].ffill().bfill()
-        df[f"{col}_at_origin"] = filled
-        df[f"{col}_lag1"]      = filled.shift(1)
-        df[f"{col}_lag24"]     = filled.shift(24)
-
-    df = df.drop(columns=present)
-    logger.debug("Weather auxiliary (origin-state) features done.")
-    return df
-
-
-def build_origin_state(df_hourly: pd.DataFrame) -> pd.DataFrame:
-    """
-    Combine all the origin-state builders above. The resulting row, at
-    timestamp T0, represents "what was already known at T0" -- reused
-    (broadcast) across every horizon of that origin T0, not treated as a
-    feature belonging to row T0 itself.
-    """
-    df = build_lag_features(df_hourly)
-    df = build_rolling_features(df)
-    df = build_momentum_features(df)
-    df = build_weather_features(df)
-    return df
-
-
-def resample_to_hourly(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Ensure the DataFrame has a regular hourly (1H) frequency. Gaps are
-    filled via linear interpolation for temperature, forward-fill for
-    everything else.
-    """
-    df = df.set_index("timestamp").sort_index()
-    df_hourly = df.resample("1h").mean(numeric_only=True)
-
-    if "station" in df.columns:
-        df_hourly["station"] = df["station"].iloc[0]
-
-    if TARGET_COL in df_hourly.columns:
-        df_hourly[TARGET_COL] = df_hourly[TARGET_COL].interpolate(method="time", limit=6)
-
-    df_hourly = df_hourly.ffill(limit=6)
-
-    df_hourly = df_hourly.reset_index().rename(columns={"index": "timestamp"})
-    logger.info(f"Resampled to hourly: {len(df_hourly)} rows.")
-    return df_hourly
-
-
-def run_preprocessing(
-    df: pd.DataFrame,
-    station_name: Optional[str] = None,
-    drop_na: bool = True,
-) -> pd.DataFrame:
-    """
-    Build the full origin-state table from raw data.
-
-    Args:
-        df           : Raw DataFrame with 'timestamp' and 'temperature' columns.
-        station_name : Station name (optional, for logging & the 'station' column).
-        drop_na      : Drop rows whose state is still NaN (too early in
-                        history for the largest lag/rolling window) -- these
-                        rows can't be used as an origin.
-
-    Returns:
-        Origin-state DataFrame: timestamp, temperature, [station], plus
-        lag/rolling/momentum/weather features. (Calendar features are NOT
-        here -- those are computed later for the target timestamp, see
-        build_direct_horizon_frame.)
-    """
-    label = station_name or "unknown"
-    logger.info(f"[Preprocessing] Starting for station: {label} | initial rows: {len(df)}")
-
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
-    df = df.sort_values("timestamp").reset_index(drop=True)
-
-    df = resample_to_hourly(df)
-    df = build_origin_state(df)
-
-    if station_name and "station" not in df.columns:
-        df["station"] = station_name
-
-    rows_before = len(df)
-    if drop_na:
-        state_cols = get_feature_columns(df)
-        df = df.dropna(subset=state_cols).reset_index(drop=True)
-    rows_after = len(df)
-    logger.info(f"[Preprocessing] Done: {rows_after}/{rows_before} valid origin rows.")
-
-    return df
-
-
-def get_feature_columns(df: pd.DataFrame) -> List[str]:
-    """
-    Return the list of feature columns, excluding bookkeeping/target
-    columns: timestamp, station, source, origin, temperature, weather_code.
-    Used for both the origin-state table and the direct-horizon frame.
-    """
-    exclude = {"timestamp", "station", "source", "origin", TARGET_COL, "weather_code"}
-    return [c for c in df.columns if c not in exclude]
+# ─── Hourly series ────────────────────────────────────────────────────────────
+def to_hourly(history):
+    """Regular hourly index; short gaps (<= 3 h) interpolated, longer gaps left NaN."""
+    df = history.set_index("timestamp").sort_index()
+    df = df[~df.index.duplicated()].asfreq("1h")
+    return df.interpolate(method="time", limit=3, limit_area="inside")
 
 
 # ─── Climatology ──────────────────────────────────────────────────────────────
-def build_climatology(df_actual: pd.DataFrame, as_of) -> pd.DataFrame:
-    """
-    Historical mean & std temperature per (month, day), computed ONLY from
-    data on/before `as_of` -- keeps this leakage-safe when used as a
-    feature for any origin >= as_of.
-
-    Returns:
-        DataFrame with columns: month, day, climatology_mean, climatology_std.
-    """
-    as_of = pd.to_datetime(as_of)
-    hist = df_actual[df_actual["timestamp"] <= as_of].copy()
-    hist["month"] = hist["timestamp"].dt.month
-    hist["day"]   = hist["timestamp"].dt.day
-
-    clim = (hist.groupby(["month", "day"])[TARGET_COL]
-                .agg(climatology_mean="mean", climatology_std="std")
-                .reset_index())
-
-    # Fallback for (month, day) buckets with too few samples (std NaN).
-    clim["climatology_mean"] = clim["climatology_mean"].fillna(clim["climatology_mean"].mean())
-    clim["climatology_std"]  = clim["climatology_std"].fillna(clim["climatology_std"].mean())
-
-    logger.info(f"[Climatology] Built from data <= {as_of.date()}: {len(clim)} (month, day) buckets.")
-    return clim
+def _season_basis(ts):
+    doy = 2 * np.pi * ts.dayofyear.to_numpy() / 365.25
+    cols = [np.ones(len(ts))]
+    for k in range(1, N_HARMONICS + 1):
+        cols += [np.sin(k * doy), np.cos(k * doy)]
+    return np.column_stack(cols)
 
 
-# ─── Origin selection ──────────────────────────────────────────────────────────
-def select_origins(
-    df_state: pd.DataFrame,
-    start=None,
-    end=None,
-    stride_hours: int = ORIGIN_STRIDE_HOURS,
-) -> pd.Series:
-    """
-    Pick timestamps fit to use as a forecast origin: state is complete (no
-    NaN), falls within [start, end], and is spaced `stride_hours` apart
-    (default: daily) so the number of origins stays manageable when
-    building the training/backtest set.
-    """
-    state_cols = get_feature_columns(df_state)
-    df = df_state.dropna(subset=state_cols)
+class Climatology:
+    """Normal temperature per hour of day x day of year.
 
-    ts = df["timestamp"]
+    For each of the 24 hours, a smooth seasonal curve (2 harmonics of the
+    day of year) is fitted by least squares. That is 24 x 5 = 120 numbers in
+    total: smooth enough that a single odd year does not bend it, flexible
+    enough to follow the wet and dry season and the daily cycle."""
+
+    def __init__(self, series, before=None):
+        s = series.dropna()
+        if before is not None:
+            s = s[s.index < pd.Timestamp(before)]
+        self.fitted_until = s.index.max()
+        self.coef = {}
+        for h in range(24):
+            sh = s[s.index.hour == h]
+            self.coef[h], *_ = np.linalg.lstsq(_season_basis(sh.index), sh.to_numpy(), rcond=None)
+
+    def __call__(self, ts):
+        ts = pd.DatetimeIndex(ts)
+        basis = _season_basis(ts)
+        coef = np.vstack([self.coef[h] for h in ts.hour])
+        return (basis * coef).sum(axis=1)
+
+
+# ─── Origin state ─────────────────────────────────────────────────────────────
+def origin_state(hourly, clim):
+    """Everything known at each hour T0, computed from hours <= T0 only."""
+    anom = hourly[TARGET] - clim(hourly.index)
+    st = pd.DataFrame(index=hourly.index)
+    st["anom_now"] = anom
+    for lag in ANOM_LAGS:
+        st[f"anom_lag_{lag}h"] = anom.shift(lag)
+    for name, w in ANOM_WINDOWS.items():
+        st[f"anom_mean_{name}"] = anom.rolling(w, min_periods=w // 2).mean()
+    st["anom_std_7d"] = anom.rolling(168, min_periods=84).std()
+    st["temp_now"] = hourly[TARGET]
+    st["temp_change_24h"] = hourly[TARGET].diff(24)
+    st["humidity_now"] = hourly["humidity"]
+    st["humidity_mean_24h"] = hourly["humidity"].rolling(24, min_periods=12).mean()
+    st["wind_now"] = hourly["wind_speed"]
+    st["rain_sum_24h"] = hourly["precipitation"].rolling(24, min_periods=12).sum()
+    st["rain_sum_7d"] = hourly["precipitation"].rolling(168, min_periods=84).sum()
+    st["cloud_mean_24h"] = hourly["cloud_cover"].rolling(24, min_periods=12).mean()
+    st["origin_hour"] = hourly.index.hour
+    return st
+
+
+def valid_origins(state, start=None, end=None, stride_hours=23):
+    """Origins with a complete state, spaced `stride_hours` apart. A 23-hour
+    stride walks the origin through every hour of the day, so the backtest
+    covers forecasts issued in the morning, afternoon and night."""
+    ok = state.dropna().index
     if start is not None:
-        ts = ts[ts >= pd.to_datetime(start)]
+        ok = ok[ok >= pd.Timestamp(start)]
     if end is not None:
-        ts = ts[ts <= pd.to_datetime(end)]
-
-    ts = ts.sort_values().reset_index(drop=True)
-    if stride_hours > 1:
-        ts = ts.iloc[::stride_hours].reset_index(drop=True)
-
-    return ts
+        ok = ok[ok <= pd.Timestamp(end)]
+    return ok[::stride_hours]
 
 
-# ─── Direct multi-horizon frame ──────────────────────────────────────────────
-def build_direct_horizon_frame(
-    df_state: pd.DataFrame,
-    df_actual: pd.DataFrame,
-    origins,
-    climatology_table: pd.DataFrame,
-    horizon_hours: int = FORECAST_HORIZON_HOURS,
-) -> pd.DataFrame:
-    """
-    Expand every origin into `horizon_hours` rows (one per hour ahead),
-    each containing: origin state (broadcast from the origin), horizon_h,
-    TARGET calendar features, climatology, and the actual temperature at
-    the target (NaN if it hasn't happened yet -- expected for the
-    latest/live origin).
+# ─── Direct multi-horizon frame ───────────────────────────────────────────────
+def build_frame(hourly, state, clim, origins, horizon=HORIZON_HOURS, sample_frac=None, seed=0):
+    """One row per (origin, hour ahead): origin state, target-side features and
+    the label (anomaly at the target; NaN if not observed yet).
 
-    Args:
-        df_state           : Output of run_preprocessing() (one station).
-        df_actual           : DataFrame of actual timestamp+temperature
-                               (used to look up the y label); may be the
-                               same as df_state.
-        origins             : Origin timestamps (e.g. from select_origins()).
-        climatology_table   : Output of build_climatology().
-        horizon_hours       : Hours ahead per origin (default 336 = 14 days).
-
-    Returns:
-        DataFrame: origin, horizon_h, timestamp, temperature (y, may be NaN),
-        plus feature columns.
-    """
-    origins = pd.to_datetime(pd.Series(origins).dropna().unique())
+    sample_frac keeps a random share of rows, used for training: neighbouring
+    hours of one origin carry almost the same information, so a 30% sample
+    trains as well as the full frame in a fraction of the time."""
+    origins = pd.DatetimeIndex(origins)
     if len(origins) == 0:
-        logger.warning("[DirectHorizon] No origins provided: returning empty frame.")
         return pd.DataFrame()
-
-    state_cols   = get_feature_columns(df_state)
-    state_lookup = df_state.set_index("timestamp")[state_cols]
-
-    horizons  = np.arange(1, horizon_hours + 1)
-    origin_df = pd.DataFrame({"origin": origins})
-    horizon_df = pd.DataFrame({"horizon_h": horizons})
-    frame = origin_df.merge(horizon_df, how="cross")
-    frame["timestamp"] = frame["origin"] + pd.to_timedelta(frame["horizon_h"], unit="h")
-
-    frame = frame.merge(state_lookup, left_on="origin", right_index=True, how="left")
-    frame = frame.dropna(subset=state_cols)
-
-    actual_lookup = df_actual.drop_duplicates(subset="timestamp").set_index("timestamp")[TARGET_COL]
-    frame[TARGET_COL] = frame["timestamp"].map(actual_lookup)
-
-    target_calendar = build_temporal_features(frame["timestamp"])
-    frame = pd.concat([frame.reset_index(drop=True), target_calendar.reset_index(drop=True)], axis=1)
-
-    frame["month"] = frame["timestamp"].dt.month
-    frame["day"]   = frame["timestamp"].dt.day
-    frame = frame.merge(climatology_table, on=["month", "day"], how="left")
-    frame = frame.drop(columns=["month", "day"])
-
-    logger.info(
-        f"[DirectHorizon] Built {len(frame):,} rows from {len(origins):,} origins "
-        f"x up to {horizon_hours}h horizon."
-    )
-    return frame
-
-
-# ─── Quick test ──────────────────────────────────────────────────────────────
-if __name__ == "__main__":
-    # Build dummy data for an end-to-end pipeline sanity check.
-    dates = pd.date_range("2023-01-01", periods=24 * 400, freq="h")
-    temps = (27 + 3 * np.sin(2 * np.pi * dates.dayofyear / 365)
-                + 2 * np.sin(2 * np.pi * dates.hour / 24)
-                + np.random.randn(len(dates)) * 0.5)
-    dummy = pd.DataFrame({
-        "timestamp": dates, "temperature": temps,
-        "humidity": 80.0, "wind_speed": 10.0, "precipitation": 0.0,
+    h = np.arange(1, horizon + 1)
+    frame = pd.DataFrame({
+        "origin": np.repeat(origins.values, len(h)),
+        "horizon_h": np.tile(h, len(origins)),
     })
+    if sample_frac is not None:
+        frame = frame.sample(frac=sample_frac, random_state=seed).sort_values(["origin", "horizon_h"])
+    frame["timestamp"] = frame["origin"] + pd.to_timedelta(frame["horizon_h"], unit="h")
+    frame = frame.join(state, on="origin")
 
-    processed = run_preprocessing(dummy.copy(), station_name="TestStation")
-    print(f"\nOrigin-state rows : {len(processed)}")
-    print(f"Origin-state cols : {len(get_feature_columns(processed))}")
+    ts = pd.DatetimeIndex(frame["timestamp"])
+    doy = 2 * np.pi * ts.dayofyear / 365.25
+    hr = 2 * np.pi * ts.hour / 24
+    frame["target_hour_sin"], frame["target_hour_cos"] = np.sin(hr), np.cos(hr)
+    frame["target_doy_sin"], frame["target_doy_cos"] = np.sin(doy), np.cos(doy)
+    frame["clim_target"] = clim(ts)
+    frame["clim_origin"] = clim(frame["origin"])
 
-    end_train = dates.max() - pd.Timedelta(days=30)
-    origins = select_origins(processed, end=end_train, stride_hours=24)
-    print(f"Candidate origins (<= {end_train.date()}): {len(origins)}")
+    # Same hour of day, on the last observed days: carries today's daily shape
+    # (a cloudy afternoon, a warm night) into the forecast. Always <= T0.
+    anom = hourly[TARGET] - clim(hourly.index)
+    back = np.ceil(frame["horizon_h"].to_numpy() / 24).astype(int) * 24
+    same_hour = [anom.reindex(ts - pd.to_timedelta(back + 24 * k, unit="h")).to_numpy() for k in range(3)]
+    frame["anom_same_hour_last"] = same_hour[0]
+    frame["anom_same_hour_3d"] = np.nanmean(np.vstack(same_hour), axis=0)
 
-    clim  = build_climatology(dummy, as_of=end_train)
-    frame = build_direct_horizon_frame(
-        processed, dummy, origins.tail(5), clim, horizon_hours=FORECAST_HORIZON_HOURS,
-    )
-    feat_cols = get_feature_columns(frame)
-    print(f"\nDirect-horizon frame: {len(frame):,} rows, {len(feat_cols)} features")
-    print(frame[["origin", "horizon_h", "timestamp", "temperature"] + feat_cols[:6]].head(5).to_string())
+    actual = hourly[TARGET].reindex(ts).to_numpy()
+    frame["actual"] = actual
+    frame["anom_target"] = actual - frame["clim_target"].to_numpy()
+    return frame.reset_index(drop=True)
+
+
+FEATURES = (
+    ["horizon_h", "target_hour_sin", "target_hour_cos", "target_doy_sin", "target_doy_cos",
+     "clim_target", "clim_origin", "origin_hour"]
+    + ["anom_now", "anom_same_hour_last", "anom_same_hour_3d"] + [f"anom_lag_{l}h" for l in ANOM_LAGS]
+    + [f"anom_mean_{n}" for n in ANOM_WINDOWS] + ["anom_std_7d"]
+    + ["temp_now", "temp_change_24h", "humidity_now", "humidity_mean_24h", "wind_now",
+       "rain_sum_24h", "rain_sum_7d", "cloud_mean_24h"]
+)
+
+
+# ─── Baselines ────────────────────────────────────────────────────────────────
+def add_baselines(frame, hourly):
+    """Three simple forecasts every model has to beat.
+
+    persistence     : the same hour on the last observed day, repeated
+                      ("tomorrow looks like today").
+    climatology     : the normal temperature for that hour and date.
+    clim_anomaly    : climatology plus the last 7 days' average anomaly
+                      ("normal, shifted by the current warm or cool spell")."""
+    days_back = np.ceil(frame["horizon_h"] / 24).astype(int) * 24
+    src = frame["timestamp"] - pd.to_timedelta(days_back, unit="h")
+    frame["pred_persistence"] = hourly[TARGET].reindex(pd.DatetimeIndex(src)).to_numpy()
+    frame["pred_climatology"] = frame["clim_target"]
+    frame["pred_clim_anomaly"] = frame["clim_target"] + frame["anom_mean_7d"]
+    return frame
