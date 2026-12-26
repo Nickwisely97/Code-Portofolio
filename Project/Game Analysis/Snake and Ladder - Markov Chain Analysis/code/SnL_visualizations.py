@@ -207,15 +207,26 @@ def plot_finish_distribution(finish_df, save_path):
 
 
 def plot_dice_comparison(comparison_df, save_path):
-    """comparison_df: columns n_dice, expected_steps -- expected turns from square 1, for each dice count tried."""
+    """comparison_df: columns n_dice, expected_steps -- expected steps from square 1, for each dice count tried."""
     plt.figure(figsize=(10, 6))
     bars = plt.bar(comparison_df["n_dice"].astype(str), comparison_df["expected_steps"], color=cs.ACCENT)
     for bar, val in zip(bars, comparison_df["expected_steps"]):
         plt.text(bar.get_x() + bar.get_width() / 2, val + 0.5, f"{val:.1f}", ha="center", fontsize=13, fontweight="bold")
-    plt.title("Expected Turns to Finish vs. Number of Dice", fontsize=18)
+    plt.title("Expected Steps to Finish vs. Number of Dice", fontsize=18)
     plt.xlabel("Number of Dice Rolled per Turn")
-    plt.ylabel("Expected Turns from Square 1")
+    plt.ylabel("Expected Steps from Square 1")
     plt.grid(axis="y", alpha=0.3)
     plt.tight_layout()
     plt.savefig(save_path, dpi=150, bbox_inches="tight")
+    return save_path
+
+
+def prepare_board_photo(src, save_path, box=(215, 65, 1310, 1170)):
+    """Upright, cropped copy of the board photo for the report. The phone
+    photo stores its rotation as EXIF metadata, which PowerPoint does not
+    always apply, so the rotation is baked in here. `box` crops to the board
+    (pixel box on the upright 1600 x 1200 photo)."""
+    from PIL import Image, ImageOps
+    im = ImageOps.exif_transpose(Image.open(src)).crop(box)
+    im.save(save_path, quality=90)
     return save_path
