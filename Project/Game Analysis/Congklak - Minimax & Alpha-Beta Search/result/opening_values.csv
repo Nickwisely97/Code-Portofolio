@@ -1,0 +1,15 @@
+rules,hole,extra_turn,depth,value_for_first_player
+relay,1,True,8,60.0
+relay,2,False,8,-46.0
+relay,3,False,8,-37.0
+relay,4,False,8,-45.0
+relay,5,False,8,-43.0
+relay,6,False,8,-47.0
+relay,7,False,8,-49.5
+kalah,1,True,8,-3.0
+kalah,2,False,8,0.0
+kalah,3,False,8,0.5
+kalah,4,False,8,1.0
+kalah,5,False,8,1.5
+kalah,6,False,8,0.5
+kalah,7,False,8,-3.0
