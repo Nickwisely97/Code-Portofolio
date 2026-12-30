@@ -6,10 +6,10 @@ relay,4,False,8,-45.0
 relay,5,False,8,-43.0
 relay,6,False,8,-47.0
 relay,7,False,8,-49.5
-kalah,1,True,8,-3.0
-kalah,2,False,8,0.0
-kalah,3,False,8,0.5
-kalah,4,False,8,1.0
-kalah,5,False,8,1.5
-kalah,6,False,8,0.5
-kalah,7,False,8,-3.0
+one-lap,1,True,8,-3.0
+one-lap,2,False,8,0.0
+one-lap,3,False,8,0.5
+one-lap,4,False,8,1.0
+one-lap,5,False,8,1.5
+one-lap,6,False,8,0.5
+one-lap,7,False,8,-3.0

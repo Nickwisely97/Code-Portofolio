@@ -38,7 +38,7 @@ Board games used as a **public, non-confidential stand-in** for the decision-mod
 |---|---|---|
 | [Battleship: Monte Carlo Strategy Simulation](<Project/Game Analysis/Battleship - Monte Carlo Strategy Simulation>) | Monte Carlo simulation, probability modeling, paired hypothesis tests | Best strategy needs 45 shots vs 95 for random |
 | [Snake and Ladder: Markov Chain Analysis](<Project/Game Analysis/Snake and Ladder - Markov Chain Analysis>) | Absorbing Markov chains | 3 dice per turn is fastest; more dice slows the game |
-| [Congklak: Minimax & Alpha-Beta Search](<Project/Game Analysis/Congklak - Minimax & Alpha-Beta Search>) | Adversarial search, tournament simulation | 6-move search wins 83% of games overall |
+| [Congklak: Simple Rules vs a Minimax Benchmark](<Project/Game Analysis/Congklak - Minimax & Alpha-Beta Search>) | Rule-based strategies, alpha-beta benchmark, fair tournament | Counting for the extra turn wins 76–90% of points; no simple rule beats the computer |
 
 ## Machine Learning Concept: technique demos
 Short, self-contained notebooks on a single technique:

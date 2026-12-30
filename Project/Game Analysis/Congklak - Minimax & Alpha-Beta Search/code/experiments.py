@@ -1,10 +1,13 @@
 """
 experiments.py
-The three experiments, run the same way under both rule sets:
+The experiments, run the same way under both rule sets:
 
-  1. Tournament      every strategy plays every other strategy
-  2. First move      how much moving first is worth
-  3. Opening move    which first hole is best
+  1. Tournament      every simple rule plays every other one, and the
+                     Minimax-6 benchmark
+  2. Move quality    how often each simple rule picks the move the benchmark
+                     rates best, and how many seeds a move gives away
+  3. First move      how much moving first is worth
+  4. Opening move    which first hole is best, and the first-turn haul
 
 Why random openings: Minimax and the simple strategies are deterministic
 apart from tie-breaks, so twenty games between the same two of them are
@@ -20,6 +23,19 @@ roughly +/- 12 points. Every rate is reported with a 95% Wilson interval
 
 Why self-play is left out of the strength table: a strategy playing itself
 always scores 50%, which pulls every strategy toward the middle.
+
+Why the strength table leaves out games against the benchmark: the table
+ranks the simple rules against each other, the choice a player actually
+makes. How each one does against Minimax-6 is its own table (benchmark),
+so the benchmark does not pull the ranking around.
+
+Why move quality, not only results: a game against Minimax-6 says whether a
+rule wins, not how close it came. Move quality takes positions from real
+games between the simple rules and asks the benchmark to value every legal
+move. A rule "agrees" when its move is one of the best-valued; its "loss"
+is how many seeds (in the search's store-difference units) the chosen move
+is worth less than the best one. Random's figures are the average over all
+legal moves.
 
 Why the opening study uses deep search, not games: a game between unequal
 strategies says more about the strategies than about the opening. Instead
@@ -85,8 +101,10 @@ def _long(games):
     return pd.concat([a, b], ignore_index=True)
 
 
-def strength(games):
-    """Score share (win = 1, draw = 0.5) per strategy and rule set, self-play excluded, with a Wilson interval."""
+def strength(games, exclude=(S.BENCHMARK,)):
+    """Score share (win = 1, draw = 0.5) per strategy and rule set, self-play and games against `exclude`
+    left out, with a Wilson interval."""
+    games = games[~games["A"].isin(exclude) & ~games["B"].isin(exclude)]
     rows = []
     for (rules, name), g in _long(games).groupby(["rules", "strategy"]):
         n, pts = len(g), g["points"].sum()
@@ -96,6 +114,80 @@ def strength(games):
     out = pd.DataFrame(rows)
     out["rank"] = out.groupby("rules")["score_share"].rank(ascending=False, method="min").astype(int)
     return out.sort_values(["rules", "rank"]).reset_index(drop=True)
+
+
+def benchmark_scores(games, bench=S.BENCHMARK):
+    """Each simple rule's score share against the benchmark, with a Wilson interval."""
+    g = _long(games)
+    g = g[(g["opponent"] == bench) & (g["strategy"] != bench)]
+    rows = []
+    for (rules, name), x in g.groupby(["rules", "strategy"]):
+        n, pts = len(x), x["points"].sum()
+        lo, hi = wilson(pts, n)
+        rows.append({"rules": rules, "strategy": name, "games_vs_benchmark": n, "score_vs_benchmark": pts / n,
+                     "ci_low_vs_benchmark": lo, "ci_high_vs_benchmark": hi,
+                     "margin_vs_benchmark": x["margin"].mean()})
+    return pd.DataFrame(rows)
+
+
+def _sample_positions(rules, n_positions, seed):
+    """Positions with a real choice (2+ legal moves), taken from games between random pairs of simple rules."""
+    rng = random.Random(seed)
+    names = list(S.SIMPLE)
+    out = []
+    while len(out) < n_positions:
+        a, b = rng.sample(names, 2)
+        random.seed(rng.randrange(10 ** 9))
+        board, turn = E.init_board(), "A"
+        for _ in range(2):                                   # random 2-move opening, as in the tournament
+            if E.game_over(board):
+                break
+            board, extra = E.apply_move(board, turn, rng.choice(E.legal_moves(board, turn)), rules)
+            turn = turn if extra else E.other(turn)
+        while not E.game_over(board):
+            if len(E.legal_moves(board, turn)) > 1 and rng.random() < 0.15:
+                out.append((board[:], turn))
+            strat = S.SIMPLE[a if turn == "A" else b]
+            board, extra = E.apply_move(board, turn, strat(board, turn, rules), rules)
+            turn = turn if extra else E.other(turn)
+    return out[:n_positions]
+
+
+def _values(task):
+    board, turn, rules, depth = task
+    return S.move_values(board, turn, rules, depth)
+
+
+def move_quality(rules, n_positions=1500, depth=6, seed=2, processes=None):
+    """Per simple rule: share of positions where it picks a best-valued move, and the average loss in seeds."""
+    pos = _sample_positions(rules, n_positions, seed)
+    processes = processes or max(1, (os.cpu_count() or 2) - 2)
+    with ProcessPoolExecutor(processes) as pool:
+        vals = list(pool.map(_values, [(b, t, rules, depth) for b, t in pos], chunksize=8))
+    rows = []
+    for name, strat in S.SIMPLE.items():
+        agree, loss = [], []
+        for (b, t), v in zip(pos, vals):
+            best = max(v.values())
+            if name == "Random":
+                agree.append(sum(x == best for x in v.values()) / len(v))
+                loss.append(sum(best - x for x in v.values()) / len(v))
+            else:
+                m = strat(b, t, rules)
+                agree.append(float(v[m] == best))
+                loss.append(best - v[m])
+        k = sum(agree)
+        lo, hi = wilson(k, len(agree))
+        rows.append({"rules": rules, "strategy": name, "positions": len(pos), "agreement": k / len(agree),
+                     "agree_ci_low": lo, "agree_ci_high": hi, "avg_loss": sum(loss) / len(loss),
+                     "median_loss": sorted(loss)[len(loss) // 2]})
+    return pd.DataFrame(rows)
+
+
+def benchmark(games, n_positions=1500):
+    """Score against Minimax-6 and move quality, one row per simple rule and rule set."""
+    mq = pd.concat([move_quality(r, n_positions) for r in (E.RELAY, E.ONE_LAP)], ignore_index=True)
+    return benchmark_scores(games).merge(mq, on=["rules", "strategy"])
 
 
 def win_matrix(games, rules):
@@ -113,22 +205,23 @@ def _self_play(task):
             "moves": "".join(str(x["move"]) for x in r["trace"])}
 
 
-def first_move(names=("Minimax-3", "Minimax-6", "MCTS"), n_selfplay=30, n_random=4000, seed=1,
+def first_move(names=(S.BENCHMARK,), n_selfplay=30, n_random=4000, seed=1,
                processes=None):
     """
     Share of decisive games won by the player who moves first, between equally strong players starting
     from the normal opening position: random vs random, and each listed strategy against itself.
     (The tournament cannot measure this: its random openings and seat swaps are there to cancel it.)
-    Self-play varies only through random tie-breaks (Minimax) or random playouts (MCTS), so the table
-    counts how many of the games were actually different; Heuristic has no randomness and is left out.
+    Minimax self-play varies only through random tie-breaks, so the table counts how many of the games
+    were actually different. The simple rules (apart from Random) have no randomness at all: against
+    themselves they would replay one game, so they are left out.
     """
     rng = random.Random(seed)
-    tasks = [(n, r, rng.randrange(10 ** 9)) for r in (E.RELAY, E.KALAH) for n in names for _ in range(n_selfplay)]
+    tasks = [(n, r, rng.randrange(10 ** 9)) for r in (E.RELAY, E.ONE_LAP) for n in names for _ in range(n_selfplay)]
     processes = processes or max(1, (os.cpu_count() or 2) - 2)
     with ProcessPoolExecutor(processes) as pool:
         sp = pd.DataFrame(list(pool.map(_self_play, tasks)))
     rows = []
-    for rules in (E.RELAY, E.KALAH):
+    for rules in (E.RELAY, E.ONE_LAP):
         random.seed(seed)
         res = [E.play_game(S.random_strategy, S.random_strategy, rules)["winner"] for _ in range(n_random)]
         k, n = res.count("A"), len(res) - res.count("draw")
@@ -154,7 +247,7 @@ def _opening_value(task):
     return {"rules": rules, "hole": hole + 1, "extra_turn": extra, "depth": depth, "value_for_first_player": val}
 
 
-def opening_study(rules_list=(E.RELAY, E.KALAH), depth=8, processes=None):
+def opening_study(rules_list=(E.RELAY, E.ONE_LAP), depth=8, processes=None):
     """Alpha-beta value of each first move, from the first player's side (store difference units)."""
     tasks = [(r, h, depth) for r in rules_list for h in range(E.N_HOLES)]
     processes = processes or max(1, (os.cpu_count() or 2) - 2)
@@ -182,18 +275,20 @@ def first_turn_haul(rules, max_moves=7):
             "share_of_all_seeds": seeds / (2 * E.N_HOLES * E.N_SEEDS), "holes_played": "-".join(map(str, holes))}
 
 
-RESULT_FILES = {"games": "tournament_games.csv", "strength": "strength.csv", "first_move": "first_move.csv",
+RESULT_FILES = {"games": "tournament_games.csv", "strength": "strength.csv", "benchmark": "benchmark.csv",
+                "first_move": "first_move.csv",
                 "openings": "opening_values.csv", "first_turn": "first_turn_haul.csv"}
 
 
-def run_all(result_dir, n_openings=30, opening_depth=8, seed=0):
-    """Every experiment under both rule sets; tables written to result_dir. Takes about 15 minutes."""
+def run_all(result_dir, n_openings=30, opening_depth=8, n_positions=1500, seed=0):
+    """Every experiment under both rule sets; tables written to result_dir. Takes about 10 minutes."""
     names = list(S.STRATEGIES)
-    games = pd.concat([run_tournament(names, r, n_openings=n_openings, seed=seed) for r in (E.RELAY, E.KALAH)],
+    games = pd.concat([run_tournament(names, r, n_openings=n_openings, seed=seed) for r in (E.RELAY, E.ONE_LAP)],
                       ignore_index=True)
-    out = {"games": games, "strength": strength(games), "first_move": first_move(),
+    out = {"games": games, "strength": strength(games), "benchmark": benchmark(games, n_positions),
+           "first_move": first_move(),
            "openings": opening_study(depth=opening_depth),
-           "first_turn": pd.DataFrame([first_turn_haul(r) for r in (E.RELAY, E.KALAH)])}
+           "first_turn": pd.DataFrame([first_turn_haul(r) for r in (E.RELAY, E.ONE_LAP)])}
     os.makedirs(result_dir, exist_ok=True)
     for k, f in RESULT_FILES.items():
         out[k].to_csv(os.path.join(result_dir, f), index=False)

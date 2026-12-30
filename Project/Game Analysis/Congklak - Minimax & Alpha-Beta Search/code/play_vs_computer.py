@@ -3,8 +3,13 @@ play_vs_computer.py
 Play Congklak against any strategy in a terminal or notebook, under either
 rule set. The game log is saved to result/ so a game can be replayed later.
 
-    python code/play_vs_computer.py              # traditional relay rules vs Minimax-6
-    python code/play_vs_computer.py kalah MCTS
+    python code/play_vs_computer.py                    # relay rules vs Minimax-6
+    python code/play_vs_computer.py one-lap Combo
+    python code/play_vs_computer.py relay "Extra Turn"
+
+Strategy names: Random, Most Seeds, Nearest Store, Extra Turn, Capture,
+Defensive, Combo (the simple rules) and Minimax-6 (the benchmark). Playing
+a simple rule is a way to learn it: its moves are fully predictable.
 
 Why a separate file: it needs keyboard input, so the notebook cannot run it
 top to bottom. The board is drawn from the human's seat, own holes at the
@@ -68,7 +73,7 @@ def play(computer="Minimax-6", rules=E.RELAY):
     you, them = final[E.store_of(human)], final[E.store_of(E.other(human))]
     say(f"\nFinal score: you {you}, {computer} {them}")
     os.makedirs(RESULT_DIR, exist_ok=True)
-    path = os.path.join(RESULT_DIR, f"game_log_{computer}_{datetime.datetime.now():%Y%m%d-%H%M%S}.txt")
+    path = os.path.join(RESULT_DIR, f"game_log_{computer.replace(' ', '-')}_{datetime.datetime.now():%Y%m%d-%H%M%S}.txt")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(log))
     print(f"Log saved to {os.path.relpath(path)}")

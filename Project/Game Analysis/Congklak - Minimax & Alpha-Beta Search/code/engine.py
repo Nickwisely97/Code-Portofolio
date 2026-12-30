@@ -4,8 +4,9 @@ Congklak rules engine: the board, legal moves, one move with all its
 consequences, and a full game between two strategies.
 
 Why two rule sets: the earlier version of this project called itself
-"traditional Congklak" but played Kalah rules, where a move sows one lap and
-the turn ends. Traditional Congklak sows in relays: when the last seed lands
+"traditional Congklak" but played one-lap rules (known internationally as
+Kalah), where a move sows one lap and the turn ends. Traditional Congklak
+sows in relays: when the last seed lands
 in a hole that already holds seeds, the player lifts them all and keeps
 sowing. One relay turn can move dozens of seeds, so the two rule sets can
 reward very different play. Both are implemented, and every experiment can
@@ -22,7 +23,7 @@ Board layout (a flat list of 16 numbers):
 Sowing runs 0 -> 1 -> ... -> 15 -> 0, through the mover's own store and
 skipping the opponent's. Hole i of A faces hole 14 - i of B.
 
-Traditional rules (RELAY), as described in Indonesian sources (README S1-S3):
+Relay rules (RELAY), the traditional game as described in Indonesian sources (README S1-S3):
   - last seed in own store              -> another turn
   - last seed in a hole that had seeds  -> lift all of them, keep sowing
   - last seed in an empty own hole      -> "nembak": capture that seed and the
@@ -30,7 +31,7 @@ Traditional rules (RELAY), as described in Indonesian sources (README S1-S3):
                                            (if the opposite hole is empty, the
                                            turn just ends)
   - last seed in an empty opponent hole -> turn ends ("mati")
-Kalah rules (KALAH): one lap only; own store -> another turn; empty own hole
+One-lap rules (ONE_LAP, the Kalah rules): one lap only; own store -> another turn; empty own hole
 -> capture as above; anything else ends the turn.
 
 Both: the game ends when either side has no seeds left in its holes, and the
@@ -47,8 +48,8 @@ N_SEEDS = 7
 STORE_A = N_HOLES                 # 7
 STORE_B = 2 * N_HOLES + 1         # 15
 BOARD_LEN = 2 * N_HOLES + 2       # 16
-RELAY, KALAH = "relay", "kalah"
-RULES = {RELAY: "Traditional (relay sowing)", KALAH: "Kalah (one lap)"}
+RELAY, ONE_LAP = "relay", "one-lap"
+RULES = {RELAY: "Relay", ONE_LAP: "One lap"}
 MAX_LAPS = 500                    # safety cap on relay chains; see relay_cap_hits
 
 

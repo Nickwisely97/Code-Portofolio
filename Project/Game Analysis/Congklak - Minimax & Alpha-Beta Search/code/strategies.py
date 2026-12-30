@@ -1,84 +1,140 @@
 """
 strategies.py
-Seven ways to choose a move, from no thought at all to tree search. Every
-strategy has the same signature, strategy(board, player, rules) -> hole 0..6,
-so any two can play each other under either rule set.
+Seven simple rules a person can follow at the board, and one computer
+benchmark. Every strategy has the same signature,
+strategy(board, player, rules) -> hole 0..6, so any two can play each other
+under either rule set. Hole 0 is the hole farthest from the player's store.
 
-  Random      any legal hole
-  Greedy      the move with the best store difference right after it
-  Heuristic   how many people play: take an extra turn if one is on offer,
-              else the biggest immediate gain (a "nembak" capture usually),
-              else empty the hole closest to the store
-  Lookahead   own move, then the greedy reply of whoever moves next (which
-              is the same player again after an extra turn)
-  Minimax-3   alpha-beta search, 3 moves deep
-  Minimax-6   alpha-beta search, 6 moves deep
-  MCTS        Monte Carlo tree search: no hand-made evaluation, it plays
-              hundreds of random games from each candidate and keeps the
-              move that wins most often (UCT selection)
+  Random         any hole with seeds (the floor: no thought at all)
+  Most Seeds     the hole with the most seeds; the easiest choice, named as
+                 the usual approach in an ITB paper on Congklak [README S1]
+  Nearest Store  the filled hole closest to your store
+  Extra Turn     a hole whose seeds end exactly in your store (another turn);
+                 otherwise Most Seeds
+  Capture        a hole whose last seed ends in an empty hole on your side
+                 facing seeds (nembak), the biggest such capture; otherwise
+                 Nearest Store
+  Defensive      if one of your filled holes faces an empty enemy hole, it can
+                 be captured: play the fullest such hole; otherwise Nearest Store
+  Combo          Extra Turn, else Capture, else Nearest Store
 
-Why the search counts an extra turn as a move by the same player: in both
-rule sets landing in your own store means you move again. A search that
-flipped to the opponent there would score positions that cannot happen.
-The earlier Lookahead did exactly that; it is fixed here.
+  Minimax-6      benchmark only: alpha-beta search 6 moves deep. It shows how
+                 far each simple rule is from strong play; it is not a
+                 strategy a person can follow.
 
-Why Minimax scores the end of the game exactly: when the game ends, the seeds
-left in each side's holes go to that side's store. The evaluation inside the
-search weights seeds still in play by 0.5 (they are not safe yet), but at a
-finished game it uses the true final score.
+Why the simple rules only count the first lap: a person can count the seeds
+in a hole against the distance to the store, and so see where the last seed
+of the first lap lands. Under relay sowing the chain after that is beyond
+mental arithmetic. So the rules use only what a player can count on the
+board, and both checks they make are exact under both rule sets:
+  - the last seed ends in the store when (hole + seeds) mod 15 == 7
+    (15 = own 7 holes + own store + 7 enemy holes; the enemy store is skipped);
+  - it ends in an empty own hole, capturing, when that position is one of
+    your holes, the hole is empty and the seeds do not go round a full lap.
+Earlier versions of this project used Greedy, Lookahead and MCTS players.
+They simulate the whole relay chain, which no person can do, so they are
+gone.
 
-Ties between equally good moves are broken at random, so two deterministic
-strategies do not replay the same game; experiments.py adds random openings
-for the same reason.
+Why the benchmark scores the end of the game exactly: when the game ends,
+the seeds left in each side's holes go to that side's store. The evaluation
+inside the search weights seeds still in play by 0.5 (they are not safe
+yet), but at a finished game it uses the true final score. An extra turn
+keeps the same player on move inside the search.
+
+Ties are broken the same way every time (the hole nearer the store wins),
+so each simple rule is fully predictable, as a person following it would
+be; experiments.py adds random openings so that games still differ.
 """
 
 import math
 import random
 
-from engine import (N_HOLES, RELAY, STORE_A, STORE_B, apply_move, finalize, game_over, legal_moves, other,
-                    score_diff)
+from engine import N_HOLES, RELAY, STORE_A, STORE_B, apply_move, finalize, game_over, legal_moves, other, score_diff
 
 SEED_WEIGHT = 0.5
+LAP = 2 * N_HOLES + 1          # positions on one lap from the mover's seat: 7 holes, own store, 7 enemy holes
+STORE_POS = N_HOLES            # position of the own store on that lap
 
 
-def _pick(moves, scores):
-    best = max(scores)
-    return random.choice([m for m, s in zip(moves, scores) if s == best])
+def _sides(board, player):
+    """(own holes, enemy holes), each listed from its owner's seat. Own hole i faces enemy hole 6 - i."""
+    a, b = board[0:N_HOLES], board[N_HOLES + 1:STORE_B]
+    return (a, b) if player == "A" else (b, a)
 
 
+def _landing(hole, seeds):
+    """Position of the last seed on the first lap: 0..6 own holes, 7 own store, 8..14 enemy holes."""
+    return (hole + seeds) % LAP
+
+
+def _extra_turn_holes(own):
+    return [m for m in range(N_HOLES) if own[m] and _landing(m, own[m]) == STORE_POS]
+
+
+def _captures(own, enemy):
+    """{hole: seeds visible in the enemy hole that would be captured}."""
+    out = {}
+    for m in range(N_HOLES):
+        s = own[m]
+        if not s or s >= LAP:
+            continue
+        t = _landing(m, s)
+        if t < N_HOLES and t != m and own[t] == 0 and enemy[N_HOLES - 1 - t] > 0:
+            out[m] = enemy[N_HOLES - 1 - t]
+    return out
+
+
+def _nearest_store(own):
+    return max(m for m in range(N_HOLES) if own[m])
+
+
+def _most_seeds(own):
+    return max(range(N_HOLES), key=lambda m: (own[m], m))
+
+
+# ─── The simple rules ───────────────────────────────────────────────────────
 def random_strategy(board, player, rules=RELAY):
     return random.choice(legal_moves(board, player))
 
 
-def greedy_strategy(board, player, rules=RELAY):
-    moves = legal_moves(board, player)
-    return _pick(moves, [score_diff(apply_move(board, player, m, rules)[0], player) for m in moves])
+def most_seeds_strategy(board, player, rules=RELAY):
+    own, _ = _sides(board, player)
+    return _most_seeds(own)
 
 
-def heuristic_strategy(board, player, rules=RELAY):
-    """Extra turn first, then the biggest immediate gain, then the hole nearest the store."""
-    moves = legal_moves(board, player)
-    base = score_diff(board, player)
-    scores = []
-    for m in moves:
-        nb, extra = apply_move(board, player, m, rules)
-        scores.append((1 if extra else 0, score_diff(nb, player) - base, m))
-    return max(scores)[2]
+def nearest_store_strategy(board, player, rules=RELAY):
+    own, _ = _sides(board, player)
+    return _nearest_store(own)
 
 
-def lookahead_strategy(board, player, rules=RELAY):
-    moves = legal_moves(board, player)
-    scores = []
-    for m in moves:
-        nb, extra = apply_move(board, player, m, rules)
-        nxt = player if extra else other(player)
-        if not game_over(nb):
-            nb, _ = apply_move(nb, nxt, greedy_strategy(nb, nxt, rules), rules)
-        scores.append(score_diff(nb, player))
-    return _pick(moves, scores)
+def extra_turn_strategy(board, player, rules=RELAY):
+    own, _ = _sides(board, player)
+    ex = _extra_turn_holes(own)
+    return max(ex) if ex else _most_seeds(own)
 
 
-# ─── Minimax with alpha-beta ────────────────────────────────────────────────
+def capture_strategy(board, player, rules=RELAY):
+    own, enemy = _sides(board, player)
+    cap = _captures(own, enemy)
+    return max(cap, key=lambda m: (cap[m], m)) if cap else _nearest_store(own)
+
+
+def defensive_strategy(board, player, rules=RELAY):
+    own, enemy = _sides(board, player)
+    threatened = [m for m in range(N_HOLES) if own[m] and enemy[N_HOLES - 1 - m] == 0]
+    return max(threatened, key=lambda m: (own[m], m)) if threatened else _nearest_store(own)
+
+
+def combo_strategy(board, player, rules=RELAY):
+    own, enemy = _sides(board, player)
+    ex = _extra_turn_holes(own)
+    if ex:
+        return max(ex)
+    cap = _captures(own, enemy)
+    return max(cap, key=lambda m: (cap[m], m)) if cap else _nearest_store(own)
+
+
+# ─── Benchmark: minimax with alpha-beta ─────────────────────────────────────
 def evaluate(board, player):
     """Store difference plus half the seed difference still in play; exact at the end of the game."""
     if game_over(board):
@@ -107,71 +163,44 @@ def _search(board, to_move, root, depth, alpha, beta, rules):
     return best
 
 
+def move_values(board, player, rules=RELAY, depth=6):
+    """{hole: search value} for every legal move, from `player`'s side."""
+    out = {}
+    for m in legal_moves(board, player):
+        nb, extra = apply_move(board, player, m, rules)
+        out[m] = _search(nb, player if extra else other(player), player, depth - 1, -math.inf, math.inf, rules)
+    return out
+
+
 def make_minimax(depth):
     def strategy(board, player, rules=RELAY):
-        moves = legal_moves(board, player)
-        scores = []
-        for m in moves:
-            nb, extra = apply_move(board, player, m, rules)
-            scores.append(_search(nb, player if extra else other(player), player, depth - 1,
-                                  -math.inf, math.inf, rules))
-        return _pick(moves, scores)
+        vals = move_values(board, player, rules, depth)
+        best = max(vals.values())
+        return random.choice([m for m, v in vals.items() if v == best])
     strategy.__name__ = f"minimax_{depth}"
     return strategy
 
 
-# ─── Monte Carlo tree search ────────────────────────────────────────────────
-class _Node:
-    __slots__ = ("board", "to_move", "parent", "move", "children", "untried", "visits", "wins")
+BENCHMARK = "Minimax-6"
 
-    def __init__(self, board, to_move, parent=None, move=None):
-        self.board, self.to_move, self.parent, self.move = board, to_move, parent, move
-        self.children = []
-        self.untried = [] if game_over(board) else legal_moves(board, to_move)
-        self.visits, self.wins = 0, 0.0      # wins from the view of the player who moved INTO this node
-
-
-def _rollout(board, to_move, rules):
-    while not game_over(board):
-        board, extra = apply_move(board, to_move, random.choice(legal_moves(board, to_move)), rules)
-        if not extra:
-            to_move = other(to_move)
-    f = finalize(board)
-    return "A" if f[STORE_A] > f[STORE_B] else "B" if f[STORE_B] > f[STORE_A] else None
-
-
-def make_mcts(iterations=400, c=1.4):
-    def strategy(board, player, rules=RELAY):
-        root = _Node(board, player)
-        for _ in range(iterations):
-            node = root
-            while not node.untried and node.children:                     # selection (UCT)
-                log_n = math.log(node.visits)
-                node = max(node.children, key=lambda ch: ch.wins / ch.visits + c * math.sqrt(log_n / ch.visits))
-            if node.untried:                                               # expansion
-                m = node.untried.pop(random.randrange(len(node.untried)))
-                nb, extra = apply_move(node.board, node.to_move, m, rules)
-                child = _Node(nb, node.to_move if extra else other(node.to_move), node, m)
-                node.children.append(child)
-                node = child
-            winner = _rollout(node.board, node.to_move, rules)             # simulation
-            while node is not None:                                        # backpropagation
-                node.visits += 1
-                mover = node.parent.to_move if node.parent else None
-                if mover is not None:
-                    node.wins += 1.0 if winner == mover else 0.5 if winner is None else 0.0
-                node = node.parent
-        return max(root.children, key=lambda ch: ch.visits).move
-    strategy.__name__ = f"mcts_{iterations}"
-    return strategy
-
-
-STRATEGIES = {
+SIMPLE = {
     "Random": random_strategy,
-    "Greedy": greedy_strategy,
-    "Heuristic": heuristic_strategy,
-    "Lookahead": lookahead_strategy,
-    "Minimax-3": make_minimax(3),
-    "Minimax-6": make_minimax(6),
-    "MCTS": make_mcts(400),
+    "Most Seeds": most_seeds_strategy,
+    "Nearest Store": nearest_store_strategy,
+    "Extra Turn": extra_turn_strategy,
+    "Capture": capture_strategy,
+    "Defensive": defensive_strategy,
+    "Combo": combo_strategy,
 }
+
+RULE_TEXT = {
+    "Random": "Any hole with seeds",
+    "Most Seeds": "The hole with the most seeds",
+    "Nearest Store": "The filled hole closest to your store",
+    "Extra Turn": "A hole whose seeds end exactly in your store; else Most Seeds",
+    "Capture": "Last seed ends in your empty hole facing seeds (take the biggest); else Nearest Store",
+    "Defensive": "Your fullest hole facing an empty enemy hole; else Nearest Store",
+    "Combo": "Extra Turn, else Capture, else Nearest Store",
+}
+
+STRATEGIES = {**SIMPLE, BENCHMARK: make_minimax(6)}
