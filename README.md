@@ -29,7 +29,8 @@ Applied data science projects, organized by technique. Each folder matches a ski
 ### Segmentation & Recommendation
 | Project | Technique | Key result |
 |---|---|---|
-| [Complaint Segmentation: K-Means Clustering](<Project/Segmentation & Recommendation/Complaint Segmentation - K-Means Clustering>) | TF-IDF + LSA, K-Means, Elbow Method | 5 of 7 topics separate cleanly (ARI 0.29, NMI 0.39) |
+| [Customer Segmentation: RFM, K-Means and Regularized Regression](<Project/Segmentation & Recommendation/Customer Segmentation - RFM, K-Means and Regularized Regression>) | RFM features, PCA map, K-Means, OLS / Ridge / Lasso / Elastic Net, walk-forward test | 20% of customers bring 67% of next-quarter revenue; last year's spend ranks them as well as any model; regularization matters only below about 1,000 customers |
+| [Product Recommendation: Item-Based Collaborative Filtering](<Project/Segmentation & Recommendation/Product Recommendation - Item-Based Collaborative Filtering>) | Item-item collaborative filtering vs popularity, trending and buy-again lists, out-of-time test on 3 quarters | Buy again hits 85% of customers; for products a customer never bought, CF hits 43% vs 32% for best-sellers |
 
 ### Game Analysis
 Board games used as a **public, non-confidential stand-in** for the decision-modeling and stochastic-process work I do professionally: same techniques, no proprietary data.
@@ -40,15 +41,8 @@ Board games used as a **public, non-confidential stand-in** for the decision-mod
 | [Snake and Ladder: Markov Chain Analysis](<Project/Game Analysis/Snake and Ladder - Markov Chain Analysis>) | Absorbing Markov chains | 3 dice per turn is fastest; more dice slows the game |
 | [Congklak: Simple Rules vs a Minimax Benchmark](<Project/Game Analysis/Congklak - Minimax & Alpha-Beta Search>) | Rule-based strategies, alpha-beta benchmark, fair tournament | Counting for the extra turn wins 76–90% of points; no simple rule beats the computer |
 
-## Machine Learning Concept: technique demos
-Short, self-contained notebooks on a single technique:
-- [Principal Component Analysis: PCA](<Machine Learning Concept/Principal Component Analysis - PCA>): how far 64 pixel features can be compressed before accuracy suffers.
-- [Regularization](<Machine Learning Concept/Regularization>): OLS vs Ridge vs Lasso vs ElasticNet, including Lasso's built-in feature selection.
-
 ## Roadmap
 - A/B testing and SQL analysis project
-- Recommender system on real user ratings
-- RFM customer segmentation (with PCA + K-Means)
 - Weibull reliability analysis
 - Duplicate-ticket detection with trigram TF-IDF
 

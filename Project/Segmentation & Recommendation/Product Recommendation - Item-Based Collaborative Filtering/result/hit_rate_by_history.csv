@@ -1,0 +1,37 @@
+goal,method,history,customers,hit_rate
+Any item,Buy again,1 order,433,0.7344110854503464
+Any item,Buy again,2-4 orders,843,0.8173190984578885
+Any item,Buy again,5-10 orders,570,0.9140350877192982
+Any item,Buy again,More than 10,302,0.9735099337748344
+Any item,Buy again + CF,1 order,433,0.7090069284064665
+Any item,Buy again + CF,2-4 orders,843,0.7758007117437722
+Any item,Buy again + CF,5-10 orders,570,0.8649122807017544
+Any item,Buy again + CF,More than 10,302,0.9437086092715232
+Any item,Item-item CF,1 order,433,0.5565819861431871
+Any item,Item-item CF,2-4 orders,843,0.6239620403321471
+Any item,Item-item CF,5-10 orders,570,0.7350877192982456
+Any item,Item-item CF,More than 10,302,0.847682119205298
+Any item,Popular,1 order,433,0.46420323325635104
+Any item,Popular,2-4 orders,843,0.527876631079478
+Any item,Popular,5-10 orders,570,0.5789473684210527
+Any item,Popular,More than 10,302,0.7483443708609272
+Any item,Trending,1 order,433,0.3510392609699769
+Any item,Trending,2-4 orders,843,0.4424673784104389
+Any item,Trending,5-10 orders,570,0.5333333333333333
+Any item,Trending,More than 10,302,0.6986754966887417
+New items,Buy again + CF,1 order,424,0.3466981132075472
+New items,Buy again + CF,2-4 orders,817,0.31946144430844553
+New items,Buy again + CF,5-10 orders,536,0.291044776119403
+New items,Buy again + CF,More than 10,282,0.22695035460992907
+New items,Item-item CF,1 order,424,0.4834905660377358
+New items,Item-item CF,2-4 orders,817,0.4479804161566707
+New items,Item-item CF,5-10 orders,536,0.4048507462686567
+New items,Item-item CF,More than 10,282,0.3617021276595745
+New items,Popular,1 order,424,0.3608490566037736
+New items,Popular,2-4 orders,817,0.3329253365973072
+New items,Popular,5-10 orders,536,0.2966417910447761
+New items,Popular,More than 10,282,0.2907801418439716
+New items,Trending,1 order,424,0.2806603773584906
+New items,Trending,2-4 orders,817,0.31701346389228885
+New items,Trending,5-10 orders,536,0.292910447761194
+New items,Trending,More than 10,282,0.3475177304964539

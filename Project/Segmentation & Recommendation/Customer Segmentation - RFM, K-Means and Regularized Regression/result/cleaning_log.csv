@@ -1,0 +1,9 @@
+step,lines
+Invoice lines published,1067371
+Exact duplicate lines removed,34335
+Lines without a Customer ID removed,235151
+"Non-product lines removed (postage, fees)",3662
+Lines with a price of zero or less removed,60
+Lines kept,794163
+  of which returns (cancelled invoices),17586
+Customers,5875

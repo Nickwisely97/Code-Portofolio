@@ -1,0 +1,10 @@
+alpha,n_features,rmse_log,top20_capture,spearman,features
+0.8,3,3.066416135276814,0.6558869750686175,0.519962746625203,"active_months, log_frequency, log_monetary"
+0.5,4,2.9842532101623713,0.6628057224755924,0.5262913058664713,"active_months, log_recency, log_frequency, log_monetary"
+0.3,6,2.946727968911149,0.6629440324474338,0.5357059213841745,"spend_m1, spend_m2, active_months, log_recency, log_frequency, log_monetary"
+0.2,8,2.929419310220733,0.6653611698733759,0.5399838264075646,"spend_m1, spend_m2, spend_m3, spend_m4, active_months, log_recency, log_frequency, log_monetary"
+0.1,10,2.914930020267031,0.669375932120968,0.5438829433494475,"spend_m1, spend_m2, spend_m3, spend_m4, spend_m11, active_months, uk, log_recency, log_frequency, log_monetary"
+0.05,12,2.9063220029356724,0.6724841793428487,0.5437610984403694,"spend_m1, spend_m2, spend_m3, spend_m4, spend_m5, spend_m6, spend_m11, spend_m12, active_months, uk, log_frequency, log_monetary"
+0.02,17,2.900407967056882,0.6738072429515832,0.5458961228105976,"spend_m1, spend_m2, spend_m3, spend_m4, spend_m5, spend_m6, spend_m7, spend_m10, spend_m11, spend_m12, active_months, uk, log_frequency, log_monetary, log_n_products, log_tenure, log_avg_price"
+0.01,19,2.8981807816416194,0.6748761910695015,0.5475921070784955,"spend_m1, spend_m2, spend_m3, spend_m4, spend_m5, spend_m6, spend_m7, spend_m9, spend_m10, spend_m11, spend_m12, active_months, return_rate, uk, log_frequency, log_monetary, log_n_products, log_tenure, log_avg_price"
+0.005,20,2.898052107989846,0.6753298465526171,0.5485495247284484,"spend_m1, spend_m2, spend_m3, spend_m4, spend_m5, spend_m6, spend_m7, spend_m8, spend_m9, spend_m10, spend_m11, spend_m12, active_months, return_rate, uk, log_frequency, log_monetary, log_n_products, log_tenure, log_avg_price"

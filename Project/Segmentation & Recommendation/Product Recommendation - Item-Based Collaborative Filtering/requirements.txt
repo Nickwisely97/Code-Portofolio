@@ -1,0 +1,9 @@
+numpy
+pandas
+pyarrow
+openpyxl
+requests
+scipy
+matplotlib
+python-pptx
+jupyter
